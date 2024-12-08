@@ -295,6 +295,7 @@ impl<'a> RegexParser<'a> {
         };
         loop {
             match self.regex_str.peek() {
+                None => break,
                 Some(')') => {
                     if in_paren {
                         break;
@@ -302,17 +303,16 @@ impl<'a> RegexParser<'a> {
                         return Err(RegexParseError::UnmatchedParentheses);
                     }
                 }
-                None => break,
                 Some('*') => {
                     // star
                     self.regex_str.next();
                     lhs = Regex::Star(Box::new(lhs));
                 }
                 Some('|') => {
-                    self.regex_str.next();
                     if min_precedence > 0 {
                         break;
                     }
+                    self.regex_str.next();
                     // sum
                     let rhs = self.parse_regex_1(0, in_paren)?;
                     lhs = Regex::Sum(Box::new(lhs), Box::new(rhs));
@@ -368,6 +368,7 @@ mod test {
         assert!(Regex::from_str("(").is_err());
         assert!(Regex::from_str("(((())))()").is_ok());
         assert!(Regex::from_str("((((abc))))()\\5").is_ok());
+        assert!(Regex::from_str("('(cat) and \\2') is the same as \\1").is_ok());
     }
 
     #[test]
@@ -400,6 +401,11 @@ mod test {
         assert!(Regex::from_str("\\x").is_ok());
         assert!(Regex::from_str("\\xFFF").is_ok());
         assert!(Regex::from_str("\\xFz").is_ok());
+    }
+
+    #[test]
+    fn precedence_levels() {
+        assert!(Regex::from_str("abc|cd*ef").is_ok());
     }
 
     #[test]
