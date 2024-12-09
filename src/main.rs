@@ -4,6 +4,7 @@ use std::process;
 
 mod regex;
 mod nfa;
+mod matcher;
 
 fn match_pattern(input_line: &str, pattern: &str) -> bool {
     if pattern.chars().count() == 1 {

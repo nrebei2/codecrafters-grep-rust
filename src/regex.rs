@@ -6,6 +6,7 @@ use std::{
 };
 use thiserror::Error;
 
+
 #[derive(Debug)]
 pub enum Class {
     Literal(char),
@@ -17,6 +18,21 @@ pub enum Class {
     NSpace,
     Boundary,
     NBoundary,
+}
+
+impl Class {
+    pub fn match_char(&self, c: char) -> bool {
+        match self {
+            Self::Literal(d) => c == *d,
+            Self::Word => c.is_ascii_alphanumeric() || c == '_',
+            Self::NWord => !Self::Word.match_char(c),
+            Self::Digit => c.is_ascii_digit(),
+            Self::NDigit => !Self::Digit.match_char(c),
+            Self::Space => c.is_ascii_whitespace(),
+            Self::NSpace => !Self::Space.match_char(c),
+            _ => panic!("Not applicable")
+        }
+    }
 }
 
 impl Display for Class {
@@ -37,9 +53,9 @@ impl Display for Class {
 
 #[derive(Debug)]
 pub struct Set {
-    ranges: Vec<(char, char)>,
-    characters: Vec<Class>,
-    negated: bool,
+    pub ranges: Vec<(char, char)>,
+    pub characters: Vec<Class>,
+    pub negated: bool,
 }
 
 #[derive(Debug)]
@@ -69,7 +85,7 @@ type RPtr = Box<Regex>;
 #[derive(Debug)]
 pub enum Regex {
     Matcher(CharacterMatcher),
-    Group(RPtr),
+    Group(u32, RPtr),
     Sum(RPtr, RPtr), // |: Precedence level 0
     Cat(RPtr, RPtr), // Precedence level 1
     Star(RPtr),      // *: Precedence level 2
@@ -275,10 +291,13 @@ impl<'a> RegexParser<'a> {
         let mut lhs = match self.regex_str.peek() {
             Some('(') => {
                 self.regex_str.next();
+                
                 self.groups_processed += 1;
+                let group_num = self.groups_processed;
+
                 let lhs = self.parse_regex_1(0, true)?;
                 if matches!(self.regex_str.next(), Some(')')) {
-                    Regex::Group(Box::new(lhs))
+                    Regex::Group(group_num, Box::new(lhs))
                 } else {
                     return Err(RegexParseError::UnmatchedParentheses);
                 }
@@ -383,6 +402,11 @@ mod test {
         assert!(Regex::from_str("[^^]").is_ok());
         assert!(Regex::from_str("][a]]").is_ok());
         assert!(Regex::from_str("[a-zA-Z\\]]").is_ok());
+        assert!(Regex::from_str("[\\w-]").is_ok());
+        assert!(Regex::from_str("[-]").is_ok());
+        assert!(Regex::from_str("[-\\w]").is_ok());
+        assert!(Regex::from_str("[-a-]").is_ok());
+        assert!(Regex::from_str("[---]").is_ok());
     }
 
     #[test]
@@ -437,6 +461,18 @@ mod test {
         ));
         assert!(matches!(
             Regex::from_str("[1g-b]"),
+            Err(RegexParseError::InvalidRange(_, _))
+        ));
+        assert!(matches!(
+            Regex::from_str("[\\w-\\W]"),
+            Err(RegexParseError::InvalidRange(_, _))
+        ));
+        assert!(matches!(
+            Regex::from_str("[\\w-a]"),
+            Err(RegexParseError::InvalidRange(_, _))
+        ));
+        assert!(matches!(
+            Regex::from_str("[a-\\d]"),
             Err(RegexParseError::InvalidRange(_, _))
         ));
 
