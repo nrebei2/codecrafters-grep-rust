@@ -1,6 +1,6 @@
-use std::{collections::HashMap, iter::Peekable, str::Chars};
+use std::str::Chars;
 
-use crate::regex::{CharacterMatcher, Class, Regex, Set};
+use crate::regex::{CharacterMatcher, Class, Set};
 
 #[derive(Debug, Clone)]
 pub struct CharsImm<'a> {
@@ -285,8 +285,6 @@ impl Matcher for CharacterMatcher {
 
 #[cfg(test)]
 mod test {
-    use std::str::FromStr;
-
     use super::Matcher;
     use crate::{
         matcher::{GroupResult, MatchingContext},

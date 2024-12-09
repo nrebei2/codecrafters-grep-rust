@@ -1,13 +1,12 @@
 use std::{
     char,
-    fmt::{write, Display},
+    fmt::Display,
     iter::Peekable,
     str::{Chars, FromStr},
 };
 use thiserror::Error;
 
-
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Class {
     Literal(char),
     Word,
@@ -30,7 +29,7 @@ impl Class {
             Self::NDigit => !Self::Digit.match_char(c),
             Self::Space => c.is_ascii_whitespace(),
             Self::NSpace => !Self::Space.match_char(c),
-            _ => panic!("Not applicable")
+            _ => panic!("Not applicable"),
         }
     }
 }
@@ -51,14 +50,14 @@ impl Display for Class {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Set {
     pub ranges: Vec<(char, char)>,
     pub characters: Vec<Class>,
     pub negated: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum CharacterMatcher {
     Dot,       // .
     End,       // $
@@ -69,20 +68,10 @@ pub enum CharacterMatcher {
     MatchSet(Set),
 }
 
-impl CharacterMatcher {
-    // None => No match
-    fn matches(&self, slice: &str) -> Option<usize> {
-        use self::*;
-        match self {
-            _ => todo!(),
-        }
-    }
-}
-
 type RPtr = Box<Regex>;
 
 // AST
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Regex {
     Matcher(CharacterMatcher),
     Group(u32, RPtr),
@@ -115,10 +104,6 @@ struct RegexParser<'a> {
 }
 
 impl<'a> RegexParser<'a> {
-    fn exhausted(&mut self) -> bool {
-        self.regex_str.peek() == None
-    }
-
     fn new(regex: &'a str) -> Self {
         Self {
             regex_str: regex.chars().peekable(),
@@ -253,7 +238,7 @@ impl<'a> RegexParser<'a> {
 
         Ok(match self.regex_str.peek() {
             Some(c) => match c {
-                '*' => return Err(RegexParseError::InvalidTarget(*c)),
+                '*' | '+' => return Err(RegexParseError::InvalidTarget(*c)),
                 '.' => {
                     self.regex_str.next();
                     Dot
@@ -291,7 +276,7 @@ impl<'a> RegexParser<'a> {
         let mut lhs = match self.regex_str.peek() {
             Some('(') => {
                 self.regex_str.next();
-                
+
                 self.groups_processed += 1;
                 let group_num = self.groups_processed;
 
@@ -326,6 +311,11 @@ impl<'a> RegexParser<'a> {
                     // star
                     self.regex_str.next();
                     lhs = Regex::Star(Box::new(lhs));
+                }
+                Some('+') => {
+                    // plus - hardcode r+ as rr*
+                    self.regex_str.next();
+                    lhs = Regex::Cat(Box::new(lhs.clone()), Box::new(Regex::Star(Box::new(lhs))));
                 }
                 Some('|') => {
                     if min_precedence > 0 {
@@ -369,7 +359,7 @@ mod test {
         let run = |s| {
             let mut parser = RegexParser::new(s);
             let _ = dbg!(parser.parse_matcher());
-            assert!(parser.exhausted());
+            assert!(parser.regex_str.peek().is_none()); // exhausted
         };
 
         run("");
@@ -429,7 +419,7 @@ mod test {
 
     #[test]
     fn precedence_levels() {
-        assert!(Regex::from_str("abc|cd*ef").is_ok());
+        assert!(dbg!(Regex::from_str("abc|cd*e+f")).is_ok());
     }
 
     #[test]

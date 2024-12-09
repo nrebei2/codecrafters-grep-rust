@@ -1,17 +1,19 @@
 use std::env;
 use std::io;
 use std::process;
+use std::str::FromStr;
 
-mod regex;
-mod nfa;
+use nfa::NFA;
+use regex::Regex;
+
 mod matcher;
+mod nfa;
+mod regex;
 
 fn match_pattern(input_line: &str, pattern: &str) -> bool {
-    if pattern.chars().count() == 1 {
-        return input_line.contains(pattern);
-    } else {
-        panic!("Unhandled pattern: {}", pattern)
-    }
+    let regex = Regex::from_str(pattern).unwrap();
+    let nfa = NFA::compile(regex);
+    nfa.matches(input_line)
 }
 
 // Usage: echo <input_text> | your_program.sh -E <pattern>

@@ -87,13 +87,13 @@ impl NFA {
         }
     }
 
-    fn compile(regex: Regex) -> Self {
+    pub fn compile(regex: Regex) -> Self {
         let mut fresh = NFA::initialize();
         fresh.insert_regex(regex, 0, 1);
         fresh
     }
 
-    fn matches_from_start<'a>(&self, haystack: &'a str) -> bool {
+    pub fn matches_from_start<'a>(&self, haystack: &'a str) -> bool {
         let mut stack: Vec<DFSContext<'a>> = vec![DFSContext {
             matching_context: MatchingContext::new(haystack),
             node_idx: 0, // start node
@@ -146,6 +146,16 @@ impl NFA {
             }
         }
 
+        false
+    }
+
+    // wrapping the regex r in '.*r' and running `matches_from_start` would also work
+    pub fn matches<'a>(&self, haystack: &'a str) -> bool {
+        for i in 0..haystack.len() {
+            if self.matches_from_start(&haystack[i..]) {
+                return true;
+            }
+        }
         false
     }
 }
@@ -369,5 +379,12 @@ mod test {
         let regex = Regex::from_str("^([a-z]*)\\1$").unwrap();
         let nfa = NFA::compile(regex);
         assert!(nfa.matches_from_start("abcdabcd"));
+    }
+
+    #[test]
+    fn test_complex_regex_11() {
+        let regex = Regex::from_str("('(cat) and \\2') is the same as \\1").unwrap();
+        let nfa = NFA::compile(regex);
+        assert!(nfa.matches_from_start("'cat and cat' is the same as 'cat and cat'"));
     }
 }
