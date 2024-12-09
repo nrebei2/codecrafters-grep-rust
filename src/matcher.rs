@@ -6,7 +6,7 @@ use crate::regex::{CharacterMatcher, Class, Set};
 pub struct CharsImm<'a> {
     iterator: Chars<'a>,
     current: Option<char>, // last read value
-    pub finished: bool
+    pub finished: bool,
 }
 
 impl<'a> CharsImm<'a> {
@@ -14,7 +14,7 @@ impl<'a> CharsImm<'a> {
         Self {
             iterator: str.chars(),
             current: None,
-            finished: false
+            finished: false,
         }
     }
 
@@ -32,7 +32,7 @@ impl<'a> CharsImm<'a> {
         self.as_str().strip_prefix(prefix).map(|postfix| Self {
             iterator: postfix.chars(),
             current: prefix.chars().next_back(),
-            finished: false
+            finished: false,
         })
     }
 
@@ -41,7 +41,11 @@ impl<'a> CharsImm<'a> {
         let mut iterator = self.iterator.clone();
         let old_cur = self.current;
         let current = iterator.next();
-        Self { iterator, current, finished: old_cur.is_none() && current.is_none() }
+        Self {
+            iterator,
+            current,
+            finished: old_cur.is_none() && current.is_none(),
+        }
     }
 }
 

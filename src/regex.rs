@@ -238,7 +238,7 @@ impl<'a> RegexParser<'a> {
 
         Ok(match self.regex_str.peek() {
             Some(c) => match c {
-                '*' | '+' => return Err(RegexParseError::InvalidTarget(*c)),
+                '*' | '+' | '?' => return Err(RegexParseError::InvalidTarget(*c)),
                 '.' => {
                     self.regex_str.next();
                     Dot
@@ -316,6 +316,11 @@ impl<'a> RegexParser<'a> {
                     // plus - hardcode r+ as rr*
                     self.regex_str.next();
                     lhs = Regex::Cat(Box::new(lhs.clone()), Box::new(Regex::Star(Box::new(lhs))));
+                }
+                Some('?') => {
+                    // zero or one - hardcode r? as ε|r
+                    self.regex_str.next();
+                    lhs = Regex::Sum(Box::new(Regex::Matcher(CharacterMatcher::Epsilon)), Box::new(Regex::Star(Box::new(lhs))));
                 }
                 Some('|') => {
                     if min_precedence > 0 {
@@ -419,7 +424,7 @@ mod test {
 
     #[test]
     fn precedence_levels() {
-        assert!(dbg!(Regex::from_str("abc|cd*e+f")).is_ok());
+        assert!(dbg!(Regex::from_str("abc|cd*e+f?")).is_ok());
     }
 
     #[test]
@@ -492,6 +497,14 @@ mod test {
         assert!(matches!(
             Regex::from_str("*abc"),
             Err(RegexParseError::InvalidTarget('*'))
+        ));
+        assert!(matches!(
+            Regex::from_str("?ab?c"),
+            Err(RegexParseError::InvalidTarget('?'))
+        ));
+        assert!(matches!(
+            Regex::from_str("+ab?c*"),
+            Err(RegexParseError::InvalidTarget('+'))
         ));
 
         // Empty set

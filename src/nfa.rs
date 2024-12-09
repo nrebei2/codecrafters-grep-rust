@@ -96,7 +96,10 @@ impl NFA {
 
     pub fn match_start_w_chars<'a>(&self, chars: CharsImm<'a>) -> bool {
         let mut stack: Vec<DFSContext<'a>> = vec![DFSContext {
-            matching_context: MatchingContext {haystack_chars: chars, matches: vec![]},
+            matching_context: MatchingContext {
+                haystack_chars: chars,
+                matches: vec![],
+            },
             node_idx: 0, // start node
         }];
 
@@ -119,7 +122,8 @@ impl NFA {
 
             for end_id in node.end_groups.iter() {
                 match new_match_ctx.get_match(*end_id as usize) {
-                    GroupResult::None | GroupResult::Done(_) => unreachable!(),
+                    GroupResult::None => unreachable!("Group ID {end_id} has not even been entered in yet! {:?}", new_match_ctx.clone()),
+                    GroupResult::Done(_) => unreachable!(),
                     GroupResult::Processing(full) => {
                         new_match_ctx.set_match(
                             *end_id as usize,
@@ -148,7 +152,6 @@ impl NFA {
         }
 
         false
-
     }
 
     pub fn matches_from_start<'a>(&self, haystack: &'a str) -> bool {
@@ -156,13 +159,14 @@ impl NFA {
     }
 
     // wrapping the regex r in '.*r' and running `matches_from_start` would also work
+    // but then you have to worry about respecting ^, so no
     pub fn matches<'a>(&self, haystack: &'a str) -> bool {
         let mut chars = CharsImm::new(haystack);
 
         while !chars.finished {
             if self.match_start_w_chars(chars.clone()) {
                 return true;
-            } 
+            }
             chars = chars.step();
         }
 
@@ -256,6 +260,11 @@ mod test {
         let regex = Regex::from_str("(ab)*").unwrap();
         let nfa = NFA::compile(regex);
         assert!(nfa.matches_from_start("abab"));
+
+        let regex = Regex::from_str("(abc(abc)+)abc\\1").unwrap();
+        let nfa = NFA::compile(regex);
+        assert!(nfa.matches("abcabcabcabcabc"));
+        assert!(!nfa.matches("abcabcabcabc"));
     }
 
     #[test]
@@ -407,7 +416,7 @@ mod test {
     }
 
     #[test]
-    fn test_anchor_beg() {
+    fn test_anchor_start() {
         let regex = Regex::from_str("^log").unwrap();
         let nfa = NFA::compile(regex);
         assert!(nfa.matches("log"));
@@ -421,4 +430,11 @@ mod test {
         assert!(nfa.matches("heyo dog"));
         assert!(!nfa.matches("hello doggo"));
     }
+
+    // #[test]
+    // fn test_large_regex() {
+    //     let regex = dbg!(Regex::from_str("^(([a-z!][a-z!][a-z!][a-z!]?|\\d\\d\\d\\d\\d?|\\w\\w+)([-_.]?))*$")).unwrap();
+    //     let nfa = NFA::compile(regex);
+    //     assert!(nfa.matches("file!.file-name.123"));
+    // }
 }
