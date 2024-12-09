@@ -158,10 +158,17 @@ impl Matcher for Set {
         &self,
         mut context: MatchingContext<'a>,
     ) -> Result<MatchingContext<'a>, MatchingContext<'a>> {
+        let mut new_ctx = context.clone();
         for clss in self.characters.iter() {
-            match clss.matches(context) {
-                Ok(c) => return Ok(c),
-                Err(c) => context = c, // continue
+            match clss.matches(new_ctx) {
+                Ok(c) => {
+                    if self.negated {
+                        return Err(context);
+                    } else {
+                        return Ok(c);
+                    }
+                }
+                Err(c) => new_ctx = c, // continue
             }
         }
 
@@ -169,10 +176,14 @@ impl Matcher for Set {
         if let Some(c) = next.current() {
             for rnge in self.ranges.iter() {
                 if rnge.0 <= c && c <= rnge.1 {
-                    return Ok(MatchingContext {
-                        haystack_chars: next,
-                        matches: context.matches,
-                    });
+                    if self.negated {
+                        return Err(context);
+                    } else {
+                        return Ok(MatchingContext {
+                            haystack_chars: next,
+                            matches: context.matches,
+                        });
+                    }
                 }
             }
 
@@ -358,6 +369,30 @@ mod test {
         })
         .matches(context.clone())
         .unwrap();
+
+        assert!(Set {
+            ranges: vec![],
+            characters: vec![
+                Class::Literal('a'),
+                Class::Literal('b'),
+                Class::Literal('c'),
+            ],
+            negated: true,
+        }
+        .matches(context.clone())
+        .is_err());
+
+        assert!(Set {
+            ranges: vec![],
+            characters: vec![
+                Class::Literal('d'),
+                Class::Literal('b'),
+                Class::Literal('c'),
+            ],
+            negated: true,
+        }
+        .matches(context.clone())
+        .is_ok());
     }
 
     #[test]

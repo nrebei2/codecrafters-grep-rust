@@ -12,6 +12,7 @@ struct Node {
     end_groups: HashSet<u32>,
 }
 
+#[derive(Debug)]
 struct Edge {
     to: NodeIdx,               // pointer to nfa.nodes
     matcher: CharacterMatcher, // mixing with regex AST definition for less work
@@ -386,5 +387,13 @@ mod test {
         let regex = Regex::from_str("('(cat) and \\2') is the same as \\1").unwrap();
         let nfa = NFA::compile(regex);
         assert!(nfa.matches_from_start("'cat and cat' is the same as 'cat and cat'"));
+    }
+
+    #[test]
+    fn test_neg_set() {
+        let regex = Regex::from_str("[^abc]").unwrap();
+        let nfa = NFA::compile(regex);
+        assert!(nfa.matches("dog"));
+        assert!(!nfa.matches("cab"));
     }
 }
