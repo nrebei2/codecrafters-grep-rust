@@ -320,7 +320,10 @@ impl<'a> RegexParser<'a> {
                 Some('?') => {
                     // zero or one - hardcode r? as ε|r
                     self.regex_str.next();
-                    lhs = Regex::Sum(Box::new(Regex::Matcher(CharacterMatcher::Epsilon)), Box::new(Regex::Star(Box::new(lhs))));
+                    lhs = Regex::Sum(
+                        Box::new(Regex::Matcher(CharacterMatcher::Epsilon)),
+                        Box::new(lhs),
+                    );
                 }
                 Some('|') => {
                     if min_precedence > 0 {

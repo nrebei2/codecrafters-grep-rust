@@ -437,4 +437,13 @@ mod test {
     //     let nfa = NFA::compile(regex);
     //     assert!(nfa.matches("file!.file-name.123"));
     // }
+
+    #[test]
+    fn test_zero_or_one() {
+        let regex = Regex::from_str("once a (drea+mer), alwaysz? a").unwrap();
+        let nfa = NFA::compile(regex);
+        assert!(nfa.matches("once a dreaaamer, always a"));
+        assert!(nfa.matches("once a dreaaamer, alwaysz a"));
+        assert!(!nfa.matches("once a dreaaamer, alwayszzz a"));
+    }
 }
