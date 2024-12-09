@@ -20,7 +20,7 @@ impl<'a> CharsImm<'a> {
         self.current
     }
 
-    fn as_str(&self) -> &'a str {
+    pub fn as_str(&self) -> &'a str {
         self.iterator.as_str()
     }
 
@@ -59,28 +59,38 @@ fn prev_peekable_sound() {
 }
 
 #[derive(Clone, Debug)]
+pub enum GroupResult<'a> {
+    None,                // We havent even considered this group yet
+    Processing(&'a str), // We are currently processing this group, holds the string of the haystack before we entered
+    Done(&'a str), // We have finished processing this group, holds the matched string of the group
+}
+
+#[derive(Clone, Debug)]
 pub struct MatchingContext<'a> {
-    haystack_chars: CharsImm<'a>,
-    matches: Vec<Option<&'a str>>, // matches[i-1] is the match for group i
+    pub haystack_chars: CharsImm<'a>,
+    matches: Vec<GroupResult<'a>>, // matches[i-1] is the match for group i
 }
 
 impl<'a> MatchingContext<'a> {
-    fn new(haystack: &'a str) -> Self {
+    pub fn new(haystack: &'a str) -> Self {
         Self {
             haystack_chars: CharsImm::new(haystack),
             matches: Vec::new(),
         }
     }
 
-    fn set_match(&mut self, idx: usize, s: &'a str) {
+    pub fn set_match(&mut self, idx: usize, s: GroupResult<'a>) {
         if self.matches.len() < idx {
-            self.matches.resize(idx, None);
+            self.matches.resize(idx, GroupResult::None);
         }
-        self.matches[idx - 1] = Some(s);
+        self.matches[idx - 1] = s;
     }
 
-    fn get_match(&self, idx: usize) -> Option<&str> {
-        self.matches.get(idx - 1).and_then(|o| *o)
+    pub fn get_match(&self, idx: usize) -> GroupResult<'a> {
+        match self.matches.get(idx - 1) {
+            None => GroupResult::None,
+            Some(m) => m.clone(),
+        }
     }
 }
 
@@ -210,8 +220,8 @@ impl Matcher for CharacterMatcher {
             Epsilon => Ok(context),
             BackRef(n) => {
                 match context.get_match(*n as usize) {
-                    None => Ok(context), // We go the javascript way and treat it as epsilon
-                    Some(m) => match context.haystack_chars.process(m) {
+                    GroupResult::None | GroupResult::Processing(_) => Ok(context), // We go the javascript way and treat it as epsilon
+                    GroupResult::Done(m) => match context.haystack_chars.process(m) {
                         None => Err(context),
                         Some(new_chars) => Ok(MatchingContext {
                             haystack_chars: new_chars,
@@ -225,7 +235,6 @@ impl Matcher for CharacterMatcher {
         }
     }
 }
-
 
 // This cannot be done by recursing though the AST due to backtracking :(
 // Recursing through the string itself could work, but this regex has too many features for something like that
@@ -257,7 +266,7 @@ impl Matcher for CharacterMatcher {
 //             Star(inner_rgx) => {
 //                 // greedily match
 //                 // NEEDS FIXING
-//                 // How can I backtrack?? 
+//                 // How can I backtrack??
 //                 let mut new_ctx = context;
 //                 loop {
 //                     match inner_rgx.matches(new_ctx) {
@@ -280,8 +289,8 @@ mod test {
 
     use super::Matcher;
     use crate::{
-        matcher::MatchingContext,
-        regex::{CharacterMatcher, Class, Regex, Set},
+        matcher::{GroupResult, MatchingContext},
+        regex::{CharacterMatcher, Class, Set},
     };
 
     #[test]
@@ -356,7 +365,7 @@ mod test {
     #[test]
     fn test_character_matcher() {
         let mut context = MatchingContext::new("(\n B13");
-        context.set_match(1, "B13");
+        context.set_match(1, GroupResult::Done("B13"));
 
         assert!(CharacterMatcher::End.matches(context.clone()).is_err());
 
@@ -386,214 +395,4 @@ mod test {
         context = CharacterMatcher::BackRef(1).matches(context).unwrap(); // B13
         CharacterMatcher::End.matches(context).unwrap();
     }
-
-    // #[test]
-    // fn test_basic_match() {
-    //     let context = MatchingContext::new("abcd");
-    //     let regex = Regex::from_str("abc").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_basic_no_match() {
-    //     let context = MatchingContext::new("abcd");
-    //     let regex = Regex::from_str("def").unwrap();
-    //     assert!(regex.matches(context).is_err());
-    // }
-
-    // #[test]
-    // fn test_start_anchor() {
-    //     let context = MatchingContext::new("abcd");
-    //     let regex = Regex::from_str("^abc").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_end_anchor() {
-    //     let context = MatchingContext::new("abcd");
-    //     let regex = Regex::from_str("abcd$").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_start_and_end_anchor() {
-    //     let context = MatchingContext::new("abcd");
-    //     let regex = Regex::from_str("^abcd$").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_character_class_word() {
-    //     let context = MatchingContext::new("abc123");
-    //     let regex = Regex::from_str("\\w\\w\\w").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_character_class_digit() {
-    //     let context = MatchingContext::new("123abc");
-    //     let regex = Regex::from_str("\\d\\d\\d").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_character_class_mixed() {
-    //     let context = MatchingContext::new("a1b2c3");
-    //     let regex = Regex::from_str("\\w\\d\\w").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_wildcard() {
-    //     let context = MatchingContext::new("abcd");
-    //     let regex = Regex::from_str("a.c").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_wildcard_no_match() {
-    //     let context = MatchingContext::new("abcd");
-    //     let regex = Regex::from_str("a.d").unwrap();
-    //     assert!(regex.matches(context).is_err());
-    // }
-
-    // #[test]
-    // fn test_groups() {
-    //     let context = MatchingContext::new("abab");
-    //     let regex = Regex::from_str("(ab)*").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_backreference() {
-    //     let context = MatchingContext::new("abab");
-    //     let regex = Regex::from_str("(ab)\\1").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_backreference_no_match() {
-    //     let context = MatchingContext::new("abba");
-    //     let regex = Regex::from_str("(ab)\\1").unwrap();
-    //     assert!(regex.matches(context).is_err());
-    // }
-
-    // #[test]
-    // fn test_alternation_match() {
-    //     let context = MatchingContext::new("cat");
-    //     let regex = Regex::from_str("dog|cat").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_alternation_no_match() {
-    //     let context = MatchingContext::new("bird");
-    //     let regex = Regex::from_str("dog|cat").unwrap();
-    //     assert!(regex.matches(context).is_err());
-    // }
-
-    // #[test]
-    // fn test_star_quantifier() {
-    //     let context = MatchingContext::new("aaa");
-    //     let regex = Regex::from_str("a*").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_set_match() {
-    //     let context = MatchingContext::new("a");
-    //     let regex = Regex::from_str("[abc]").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_set_no_match() {
-    //     let context = MatchingContext::new("d");
-    //     let regex = Regex::from_str("[abc]").unwrap();
-    //     assert!(regex.matches(context).is_err());
-    // }
-
-    // #[test]
-    // fn test_empty_string() {
-    //     let context = MatchingContext::new("");
-    //     let regex = Regex::from_str("abc").unwrap();
-    //     assert!(regex.matches(context).is_err());
-    // }
-
-    // #[test]
-    // fn test_full_match() {
-    //     let context = MatchingContext::new("abc");
-    //     let regex = Regex::from_str("abc").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_complex_regex_1() {
-    //     let context = MatchingContext::new("abc123xyz");
-    //     let regex = Regex::from_str("(123|abc)[123xyz]*").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_complex_regex_2() {
-    //     let context = MatchingContext::new("a1b2c3");
-    //     let regex = Regex::from_str("a(\\w\\d)*").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_complex_regex_3() {
-    //     let context = MatchingContext::new("abcxdefxghix");
-    //     let regex = Regex::from_str("^((abc|def|ghi)x)*$").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_complex_regex_4() {
-    //     let context = MatchingContext::new("aabccd");
-    //     let regex = Regex::from_str("a(b|c)*d").unwrap();
-    //     assert!(regex.matches(context).is_ok()); // TODO
-    // }
-
-    // #[test]
-    // fn test_complex_regex_5() {
-    //     let context = MatchingContext::new("a1b2c3xyz");
-    //     let regex = Regex::from_str("(\\w\\d)*xyz").unwrap();
-    //     assert!(dbg!(regex.matches(context)).is_ok());
-    // }
-
-    // #[test]
-    // fn test_complex_regex_6() {
-    //     let context = MatchingContext::new("aabbcc");
-    //     let regex = Regex::from_str("^((aa|bb|cc)*)$").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_complex_regex_7() {
-    //     let context = MatchingContext::new("12-34-56");
-    //     let regex = Regex::from_str("\\d\\d([-])\\d\\d\\1\\d\\d").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_complex_regex_8() {
-    //     let context = MatchingContext::new("abcd1234wxyz");
-    //     let regex = Regex::from_str("([a-d]*\\d*|[w-z]*)[a-z][a-z]*").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_complex_regex_9() {
-    //     let context = MatchingContext::new("123abcxyz");
-    //     let regex = Regex::from_str("^\\d\\d\\d(xyz|abc)(abc|xyz)$").unwrap();
-    //     assert!(regex.matches(context).is_ok());
-    // }
-
-    // #[test]
-    // fn test_complex_regex_10() {
-    //     let context = MatchingContext::new("abcdabcd");
-    //     let regex = Regex::from_str("^([a-z]*)\\1$").unwrap();
-    //     assert!(dbg!(regex.matches(context)).is_ok()); // TODO
-    // }
 }
