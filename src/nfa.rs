@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use crate::{
-    matcher::{GroupResult, Matcher, MatchingContext},
+    matcher::{CharsImm, GroupResult, Matcher, MatchingContext},
     regex::{CharacterMatcher, Regex},
 };
 
@@ -94,9 +94,9 @@ impl NFA {
         fresh
     }
 
-    pub fn matches_from_start<'a>(&self, haystack: &'a str) -> bool {
+    pub fn match_start_w_chars<'a>(&self, chars: CharsImm<'a>) -> bool {
         let mut stack: Vec<DFSContext<'a>> = vec![DFSContext {
-            matching_context: MatchingContext::new(haystack),
+            matching_context: MatchingContext {haystack_chars: chars, matches: vec![]},
             node_idx: 0, // start node
         }];
 
@@ -148,15 +148,24 @@ impl NFA {
         }
 
         false
+
+    }
+
+    pub fn matches_from_start<'a>(&self, haystack: &'a str) -> bool {
+        self.match_start_w_chars(CharsImm::new(haystack))
     }
 
     // wrapping the regex r in '.*r' and running `matches_from_start` would also work
     pub fn matches<'a>(&self, haystack: &'a str) -> bool {
-        for i in 0..haystack.len() {
-            if self.matches_from_start(&haystack[i..]) {
+        let mut chars = CharsImm::new(haystack);
+
+        while !chars.finished {
+            if self.match_start_w_chars(chars.clone()) {
                 return true;
-            }
+            } 
+            chars = chars.step();
         }
+
         false
     }
 }
@@ -395,5 +404,21 @@ mod test {
         let nfa = NFA::compile(regex);
         assert!(nfa.matches("dog"));
         assert!(!nfa.matches("cab"));
+    }
+
+    #[test]
+    fn test_anchor_beg() {
+        let regex = Regex::from_str("^log").unwrap();
+        let nfa = NFA::compile(regex);
+        assert!(nfa.matches("log"));
+        assert!(!nfa.matches("slog"));
+    }
+
+    #[test]
+    fn test_anchor_end() {
+        let regex = Regex::from_str("dog$").unwrap();
+        let nfa = NFA::compile(regex);
+        assert!(nfa.matches("heyo dog"));
+        assert!(!nfa.matches("hello doggo"));
     }
 }

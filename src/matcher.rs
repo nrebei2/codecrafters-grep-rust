@@ -6,13 +6,15 @@ use crate::regex::{CharacterMatcher, Class, Set};
 pub struct CharsImm<'a> {
     iterator: Chars<'a>,
     current: Option<char>, // last read value
+    pub finished: bool
 }
 
 impl<'a> CharsImm<'a> {
-    fn new(str: &'a str) -> Self {
+    pub fn new(str: &'a str) -> Self {
         Self {
             iterator: str.chars(),
             current: None,
+            finished: false
         }
     }
 
@@ -30,14 +32,16 @@ impl<'a> CharsImm<'a> {
         self.as_str().strip_prefix(prefix).map(|postfix| Self {
             iterator: postfix.chars(),
             current: prefix.chars().next_back(),
+            finished: false
         })
     }
 
     // step one character
-    fn step(&self) -> Self {
+    pub fn step(&self) -> Self {
         let mut iterator = self.iterator.clone();
+        let old_cur = self.current;
         let current = iterator.next();
-        Self { iterator, current }
+        Self { iterator, current, finished: old_cur.is_none() && current.is_none() }
     }
 }
 
@@ -68,7 +72,7 @@ pub enum GroupResult<'a> {
 #[derive(Clone, Debug)]
 pub struct MatchingContext<'a> {
     pub haystack_chars: CharsImm<'a>,
-    matches: Vec<GroupResult<'a>>, // matches[i-1] is the match for group i
+    pub matches: Vec<GroupResult<'a>>, // matches[i-1] is the match for group i
 }
 
 impl<'a> MatchingContext<'a> {
