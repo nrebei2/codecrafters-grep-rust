@@ -164,7 +164,7 @@ impl Matcher for Class {
 impl Matcher for Set {
     fn matches<'a>(
         &self,
-        mut context: MatchingContext<'a>,
+        context: MatchingContext<'a>,
     ) -> Result<MatchingContext<'a>, MatchingContext<'a>> {
         let mut new_ctx = context.clone();
         for clss in self.characters.iter() {

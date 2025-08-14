@@ -139,14 +139,11 @@ impl NFA {
             // reverse for greedy matching on *
             for edge_idx in node.outgoing.iter().rev() {
                 let edge = self.get_edge(*edge_idx);
-                match edge.matcher.matches(new_match_ctx.clone()) {
-                    Ok(ctx) => {
-                        stack.push(DFSContext {
-                            matching_context: ctx,
-                            node_idx: edge.to,
-                        });
-                    }
-                    Err(_) => {} // don't progress
+                if let Ok(ctx) = edge.matcher.matches(new_match_ctx.clone()) {
+                    stack.push(DFSContext {
+                        matching_context: ctx,
+                        node_idx: edge.to,
+                    });
                 }
             }
         }
@@ -154,13 +151,13 @@ impl NFA {
         false
     }
 
-    pub fn matches_from_start<'a>(&self, haystack: &'a str) -> bool {
+    pub fn matches_from_start(&self, haystack: &str) -> bool {
         self.match_start_w_chars(CharsImm::new(haystack))
     }
 
     // wrapping the regex r in '.*r' and running `matches_from_start` would also work
     // but then you have to worry about respecting ^, so no
-    pub fn matches<'a>(&self, haystack: &'a str) -> bool {
+    pub fn matches(&self, haystack: &str) -> bool {
         let mut chars = CharsImm::new(haystack);
 
         while !chars.finished {
