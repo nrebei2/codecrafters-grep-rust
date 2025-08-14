@@ -431,6 +431,11 @@ mod test {
     }
 
     #[test]
+    fn alteration() {
+        assert!(dbg!(Regex::from_str(r#"^I see (\d (cat|dog|cow)s?(, | and )?)+$"#)).is_ok());
+    }
+
+    #[test]
     fn parsing_errors() {
         assert!(matches!(
             Regex::from_str("[abc"),

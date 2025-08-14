@@ -122,8 +122,14 @@ impl NFA {
 
             for end_id in node.end_groups.iter() {
                 match new_match_ctx.get_match(*end_id as usize) {
-                    GroupResult::None => unreachable!("Group ID {end_id} has not even been entered in yet! {:?}", new_match_ctx.clone()),
-                    GroupResult::Done(_) => unreachable!(),
+                    GroupResult::None => unreachable!(
+                        "Group ID {end_id} has not even been entered in yet! {:?}",
+                        new_match_ctx.clone()
+                    ),
+                    GroupResult::Done(_) => {
+                        // The group is wrapped inside a quantifier allowing multiple matches
+                        // we simply keep the first match and ignore
+                    }
                     GroupResult::Processing(full) => {
                         new_match_ctx.set_match(
                             *end_id as usize,
