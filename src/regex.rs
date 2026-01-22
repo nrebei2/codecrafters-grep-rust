@@ -2,7 +2,8 @@ use std::{
     char,
     fmt::Display,
     iter::Peekable,
-    str::{Chars, FromStr},
+    num::ParseIntError,
+    str::{CharIndices, FromStr},
 };
 use thiserror::Error;
 
@@ -71,6 +72,7 @@ pub enum CharacterMatcher {
 type RPtr = Box<Regex>;
 
 // AST
+// TODO: maybe switch to vector store + indices instead of Box pointers
 #[derive(Debug, Clone)]
 pub enum Regex {
     Matcher(CharacterMatcher),
@@ -96,26 +98,49 @@ pub enum RegexParseError {
     NonExistentReference(u32),
     #[error("Empty character set")]
     EmptyCharacterSet,
+    #[error("Quantifier minimum is greater than maximum")]
+    QuantifierMinMax,
+    #[error("Maximum quantifier {{n}} value is 255")]
+    QuantifierOverload,
 }
 
 struct RegexParser<'a> {
-    regex_str: Peekable<Chars<'a>>,
+    regex: &'a str,
+    regex_iter: Peekable<CharIndices<'a>>,
     groups_processed: u32,
 }
 
 impl<'a> RegexParser<'a> {
     fn new(regex: &'a str) -> Self {
         Self {
-            regex_str: regex.chars().peekable(),
+            regex,
+            regex_iter: regex.char_indices().peekable(),
             groups_processed: 0,
         }
     }
 
-    fn parse_set(&mut self) -> Result<Set, RegexParseError> {
-        self.regex_str.next(); // '['
+    fn next(&mut self) -> Option<char> {
+        self.regex_iter.next().map(|v| v.1)
+    }
 
-        let negated = if self.regex_str.peek() == Some('^').as_ref() {
-            self.regex_str.next();
+    fn peek(&mut self) -> Option<char> {
+        self.regex_iter.peek().map(|v| v.1)
+    }
+
+    /// outputs remaining string
+    fn as_str(&mut self) -> &'a str {
+        let Some(idx) = self.regex_iter.peek().map(|v| v.0) else {
+            return "";
+        };
+
+        &self.regex[idx..]
+    }
+
+    fn parse_set(&mut self) -> Result<Set, RegexParseError> {
+        self.next(); // '['
+
+        let negated = if self.peek() == Some('^') {
+            self.next();
             true
         } else {
             false
@@ -125,19 +150,19 @@ impl<'a> RegexParser<'a> {
         let mut characters = vec![];
 
         loop {
-            match self.regex_str.peek() {
+            match self.peek() {
                 Some(']') => {
-                    self.regex_str.next();
+                    self.next();
                     break;
                 }
                 Some('-') => {
-                    self.regex_str.next();
+                    self.next();
                     if characters.is_empty() {
                         characters.push(Class::Literal('-'));
                     } else {
                         // Try to complete the range
-                        match self.regex_str.peek() {
-                            Some(c) if *c != ']' => {
+                        match self.peek() {
+                            Some(c) if c != ']' => {
                                 match (characters.pop().unwrap(), self.parse_class()?) {
                                     (Class::Literal(start), Class::Literal(last))
                                         if start <= last =>
@@ -172,12 +197,12 @@ impl<'a> RegexParser<'a> {
     }
 
     fn parse_hex(&mut self) -> char {
-        match self.regex_str.peek().and_then(|c| c.to_digit(16)) {
+        match self.peek().and_then(|c| c.to_digit(16)) {
             Some(d) => {
-                self.regex_str.next();
-                match self.regex_str.peek().and_then(|c| c.to_digit(16)) {
+                self.next();
+                match self.peek().and_then(|c| c.to_digit(16)) {
                     Some(c) => {
-                        self.regex_str.next();
+                        self.next();
                         char::from_u32(d << 4 | c).unwrap() // 0..255 are valid
                     }
                     _ => char::from_u32(d).unwrap(),
@@ -189,9 +214,9 @@ impl<'a> RegexParser<'a> {
 
     fn parse_class(&mut self) -> Result<Class, RegexParseError> {
         use Class::*;
-        Ok(match self.regex_str.next().unwrap() {
+        Ok(match self.next().unwrap() {
             '\\' => {
-                match self.regex_str.next() {
+                match self.next() {
                     Some(n) => match n {
                         'w' => Word,
                         'W' => NWord,
@@ -215,18 +240,18 @@ impl<'a> RegexParser<'a> {
     }
 
     fn try_parse_back_ref(&mut self) -> Result<Option<u32>, RegexParseError> {
-        let mut new_iter = self.regex_str.clone();
+        let mut new_iter = self.regex_iter.clone();
         new_iter.next(); // '\'
 
         // TODO: only up to 9 back references are supported!!!
-        Ok(match new_iter.peek().and_then(|c| c.to_digit(10)) {
+        Ok(match new_iter.peek().and_then(|c| c.1.to_digit(10)) {
             None => None,
             Some(num) => {
                 if num == 0 || num > self.groups_processed {
                     return Err(RegexParseError::NonExistentReference(num));
                 } else {
                     new_iter.next();
-                    self.regex_str = new_iter; // continue with the processed iterator
+                    self.regex_iter = new_iter; // continue with the processed iterator
                     Some(num)
                 }
             }
@@ -236,19 +261,19 @@ impl<'a> RegexParser<'a> {
     fn parse_matcher(&mut self) -> Result<CharacterMatcher, RegexParseError> {
         use CharacterMatcher::*;
 
-        Ok(match self.regex_str.peek() {
+        Ok(match self.peek() {
             Some(c) => match c {
-                '*' | '+' | '?' => return Err(RegexParseError::InvalidTarget(*c)),
+                '*' | '+' | '?' => return Err(RegexParseError::InvalidTarget(c)),
                 '.' => {
-                    self.regex_str.next();
+                    self.next();
                     Dot
                 }
                 '^' => {
-                    self.regex_str.next();
+                    self.next();
                     Beginning
                 }
                 '$' => {
-                    self.regex_str.next();
+                    self.next();
                     End
                 }
                 '|' => Epsilon,
@@ -273,15 +298,15 @@ impl<'a> RegexParser<'a> {
         min_precedence: usize,
         in_paren: bool,
     ) -> Result<Regex, RegexParseError> {
-        let mut lhs = match self.regex_str.peek() {
+        let mut lhs = match self.peek() {
             Some('(') => {
-                self.regex_str.next();
+                self.next();
 
                 self.groups_processed += 1;
                 let group_num = self.groups_processed;
 
                 let lhs = self.parse_regex_1(0, true)?;
-                if matches!(self.regex_str.next(), Some(')')) {
+                if matches!(self.next(), Some(')')) {
                     Regex::Group(group_num, Box::new(lhs))
                 } else {
                     return Err(RegexParseError::UnmatchedParentheses);
@@ -298,7 +323,7 @@ impl<'a> RegexParser<'a> {
             _ => Regex::Matcher(self.parse_matcher()?),
         };
         loop {
-            match self.regex_str.peek() {
+            match self.peek() {
                 None => break,
                 Some(')') => {
                     if in_paren {
@@ -309,17 +334,17 @@ impl<'a> RegexParser<'a> {
                 }
                 Some('*') => {
                     // star
-                    self.regex_str.next();
+                    self.next();
                     lhs = Regex::Star(Box::new(lhs));
                 }
                 Some('+') => {
                     // plus - hardcode r+ as rr*
-                    self.regex_str.next();
+                    self.next();
                     lhs = Regex::Cat(Box::new(lhs.clone()), Box::new(Regex::Star(Box::new(lhs))));
                 }
                 Some('?') => {
                     // zero or one - hardcode r? as ε|r
-                    self.regex_str.next();
+                    self.next();
                     lhs = Regex::Sum(
                         Box::new(Regex::Matcher(CharacterMatcher::Epsilon)),
                         Box::new(lhs),
@@ -329,16 +354,63 @@ impl<'a> RegexParser<'a> {
                     if min_precedence > 0 {
                         break;
                     }
-                    self.regex_str.next();
+                    self.next();
                     // sum
                     let rhs = self.parse_regex_1(0, in_paren)?;
                     lhs = Regex::Sum(Box::new(lhs), Box::new(rhs));
                 }
-                _ => {
-                    if min_precedence > 1 {
-                        // this will never happen xDDDDDDDDDDDD
-                        break;
+                Some('{') => {
+                    if let Some(rep) = self.try_parse_repetition_quantifier() {
+                        match rep? {
+                            RepetitionOptions::Exactly(n) => {
+                                let r = lhs.clone();
+                                lhs = Regex::Matcher(CharacterMatcher::Epsilon);
+
+                                // hardcode r{n} to rr...r
+                                for _ in 0..n {
+                                    lhs = Regex::Cat(Box::new(r.clone()), Box::new(lhs));
+                                }
+                            }
+                            RepetitionOptions::Between(n, m) => {
+                                let r = lhs.clone();
+                                let r_opt = Regex::Sum(
+                                    Box::new(Regex::Matcher(CharacterMatcher::Epsilon)),
+                                    Box::new(r.clone()),
+                                );
+                                lhs = Regex::Matcher(CharacterMatcher::Epsilon);
+
+                                // hardcode r{n, m} to rr...r(n times) r?r?..r?(m-n times)
+                                for _ in 0..n {
+                                    lhs = Regex::Cat(Box::new(r.clone()), Box::new(lhs));
+                                }
+
+                                for _ in 0..(m - n) {
+                                    lhs = Regex::Cat(Box::new(lhs), Box::new(r_opt.clone()));
+                                }
+                            }
+                            RepetitionOptions::AtLeast(n) => {
+                                let r = lhs.clone();
+                                let r_star = Regex::Star(Box::new(r.clone()));
+                                lhs = Regex::Matcher(CharacterMatcher::Epsilon);
+
+                                // hardcode r{n,} to rr...r(n times) r*
+                                for _ in 0..n {
+                                    lhs = Regex::Cat(Box::new(r.clone()), Box::new(lhs));
+                                }
+
+                                lhs = Regex::Cat(
+                                    Box::new(lhs),
+                                    Box::new(r_star),
+                                );
+                            }
+                        }
+                    } else {
+                        // just concatenate {
+                        let rhs = self.parse_regex_1(1, in_paren)?;
+                        lhs = Regex::Cat(Box::new(lhs), Box::new(rhs));
                     }
+                }
+                _ => {
                     // cat
                     let rhs = self.parse_regex_1(1, in_paren)?;
                     lhs = Regex::Cat(Box::new(lhs), Box::new(rhs));
@@ -347,6 +419,73 @@ impl<'a> RegexParser<'a> {
         }
         Ok(lhs)
     }
+
+    fn try_parse_repetition_quantifier(
+        &mut self,
+    ) -> Option<Result<RepetitionOptions, RegexParseError>> {
+        let mut remaining = &self.as_str()[1..]; // remove starting '{'
+
+        // prefix must be of the form
+        // 1. [Nat]}
+        // 2. [Nat],}
+        // 3. [Nat],[Nat]}
+
+        let first_num = Self::get_number_prefix(&mut remaining)?;
+
+        match remaining.as_bytes() {
+            [b'}', ..] => {
+                self.refresh(&remaining[1..]);
+                Some(match first_num {
+                    Ok(num) => Ok(RepetitionOptions::Exactly(num)),
+                    _ => Err(RegexParseError::QuantifierOverload),
+                })
+            }
+            [b',', b'}', ..] => {
+                self.refresh(&remaining[2..]);
+                Some(match first_num {
+                    Ok(num) => Ok(RepetitionOptions::AtLeast(num)),
+                    _ => Err(RegexParseError::QuantifierOverload),
+                })
+            }
+            [b',', ..] => {
+                remaining = &remaining[1..];
+                let second_num = Self::get_number_prefix(&mut remaining)?;
+
+                remaining
+                    .strip_prefix('}')
+                    .map(|stripped| match (first_num, second_num) {
+                        (Ok(num1), Ok(num2)) => {
+                            if num1 > num2 {
+                                Err(RegexParseError::QuantifierMinMax)
+                            } else {
+                                self.refresh(stripped);
+                                Ok(RepetitionOptions::Between(num1, num2))
+                            }
+                        }
+                        _ => Err(RegexParseError::QuantifierOverload),
+                    })
+            }
+            _ => None,
+        }
+    }
+
+    fn get_number_prefix(s: &mut &str) -> Option<Result<u8, ParseIntError>> {
+        if !s.starts_with(|c: char| c.is_ascii_digit()) {
+            return None;
+        }
+
+        let non_digit_idx = s.find(|c: char| !c.is_ascii_digit())?;
+        let first = &s[..non_digit_idx];
+        let num = Some(first.parse::<u8>());
+
+        *s = &s[non_digit_idx..];
+        num
+    }
+
+    fn refresh(&mut self, regex: &'a str) {
+        self.regex_iter = regex.char_indices().peekable();
+        self.regex = regex;
+    }
 }
 
 impl FromStr for Regex {
@@ -354,6 +493,12 @@ impl FromStr for Regex {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         RegexParser::new(s).parse_regex()
     }
+}
+
+enum RepetitionOptions {
+    Exactly(u8),
+    AtLeast(u8),
+    Between(u8, u8),
 }
 
 #[cfg(test)]
@@ -367,7 +512,7 @@ mod test {
         let run = |s| {
             let mut parser = RegexParser::new(s);
             let _ = dbg!(parser.parse_matcher());
-            assert!(parser.regex_str.peek().is_none()); // exhausted
+            assert!(parser.peek().is_none()); // exhausted
         };
 
         run("");
@@ -408,6 +553,15 @@ mod test {
     }
 
     #[test]
+    fn regex_repetition() {
+        assert!(dbg!(Regex::from_str("ca{4,}t")).is_ok());
+        assert!(Regex::from_str("ca{0}t").is_ok());
+        assert!(Regex::from_str("ca{24}t").is_ok());
+        assert!(Regex::from_str("ca{24,106}t").is_ok());
+        assert!(Regex::from_str("ca{0,0}t").is_ok());
+    }
+
+    #[test]
     fn anchors() {
         assert!(Regex::from_str("^abc").is_ok());
         assert!(Regex::from_str("abc$").is_ok());
@@ -432,7 +586,10 @@ mod test {
 
     #[test]
     fn alteration() {
-        assert!(dbg!(Regex::from_str(r#"^I see (\d (cat|dog|cow)s?(, | and )?)+$"#)).is_ok());
+        assert!(dbg!(Regex::from_str(
+            r#"^I see (\d (cat|dog|cow)s?(, | and )?)+$"#
+        ))
+        .is_ok());
     }
 
     #[test]
@@ -524,5 +681,15 @@ mod test {
             Regex::from_str("[^]"),
             Err(RegexParseError::EmptyCharacterSet)
         ));
+
+        assert!(matches!(
+            Regex::from_str("ca{24,12}t"),
+            Err(RegexParseError::QuantifierMinMax)
+        ));
+        assert!(matches!(
+            Regex::from_str("ca{450}t"),
+            Err(RegexParseError::QuantifierOverload)
+        ));
+
     }
 }
