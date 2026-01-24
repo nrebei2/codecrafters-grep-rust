@@ -94,7 +94,8 @@ impl NFA {
         fresh
     }
 
-    pub fn match_start_w_chars<'a>(&self, chars: CharsImm<'a>) -> bool {
+    pub fn match_start_w_chars<'a>(&self, chars: CharsImm<'a>) -> Option<&'a str> {
+        let start_view = chars.as_str();
         let mut stack: Vec<DFSContext<'a>> = vec![DFSContext {
             matching_context: MatchingContext {
                 haystack_chars: chars,
@@ -110,7 +111,12 @@ impl NFA {
             let node = self.get_node(context.node_idx);
 
             if node.is_final {
-                return true;
+                let end_view = new_match_ctx.haystack_chars.as_str();
+
+                // safety: start and end view point to the same string
+                let offset = unsafe { end_view.as_ptr().offset_from(start_view.as_ptr()) };
+
+                return Some(&start_view[..(offset as usize)]);
             }
 
             for begin_id in node.begin_groups.iter() {
@@ -154,11 +160,11 @@ impl NFA {
             }
         }
 
-        false
+        None
     }
 
     pub fn matches_from_start(&self, haystack: &str) -> bool {
-        self.match_start_w_chars(CharsImm::new(haystack))
+        self.match_start_w_chars(CharsImm::new(haystack)).is_some()
     }
 
     // wrapping the regex r in '.*r' and running `matches_from_start` would also work
@@ -167,13 +173,27 @@ impl NFA {
         let mut chars = CharsImm::new(haystack);
 
         while !chars.finished {
-            if self.match_start_w_chars(chars.clone()) {
+            if self.match_start_w_chars(chars.clone()).is_some() {
                 return true;
             }
             chars = chars.step();
         }
 
         false
+    }
+
+    pub fn all_matches<'a>(&self, haystack: &'a str) -> Vec<&'a str> {
+        let mut matches = vec![];
+        let mut chars = CharsImm::new(haystack);
+
+        while !chars.finished {
+            if let Some(find) = self.match_start_w_chars(chars.clone()) {
+                matches.push(find);
+            }
+            chars = chars.step();
+        }
+
+        matches
     }
 }
 
