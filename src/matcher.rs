@@ -18,7 +18,7 @@ impl<'a> CharsImm<'a> {
         }
     }
 
-    fn current(&self) -> Option<char> {
+    pub fn current(&self) -> Option<char> {
         self.current
     }
 
@@ -80,7 +80,8 @@ pub struct MatchingContext<'a> {
 }
 
 impl<'a> MatchingContext<'a> {
-    pub fn new(haystack: &'a str) -> Self {
+    #[cfg(test)]
+    fn new(haystack: &'a str) -> Self {
         Self {
             haystack_chars: CharsImm::new(haystack),
             matches: Vec::new(),
